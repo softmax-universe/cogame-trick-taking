@@ -398,16 +398,8 @@ proc runEpisode(runtimeConfig: RuntimeConfig) {.gcsafe.} =
           else:
             let forced = state.sim.forcedMove()
             if forced >= 0:
-              ## Exactly one legal option: no model call is spent.
-              let before = state.sim
-              let forcedDecision = Decision(move: playMove(forced), scripted: true,
-                fallback: true, policy: "engine-single-legal")
-              state.sim.applyMove(forcedDecision.move, "", true)
-              if state.trajectory.isSome:
-                state.trajectory.get().recordAppliedDecision(before, state.sim,
-                  call.slot, forcedDecision, state.prompts[call.slot], false, state.selection,
-                  "engine-single-legal")
-              inc state.sim.decisions[call.slot]
+              ## Exactly one legal option: deterministic engine advance, no policy decision or fallback.
+              state.sim.applyMove(playMove(forced), "", true)
               paceTrick = state.sim.trickComplete
               state.broadcastLocked()
             else:
