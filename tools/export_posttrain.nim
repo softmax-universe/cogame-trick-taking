@@ -66,11 +66,7 @@ when isMainModule:
       let seat = sim.actorSlot
       let forced = sim.forcedMove()
       if forced >= 0:
-        let action = Decision(move: playMove(forced), scripted: true,
-          fallback: true, policy: "engine-single-legal")
-        sim.applyMove(action.move, "", true)
-        trajectory.recordAppliedDecision(before, sim, seat, action, OperatorPrompt,
-          false, selection, "engine-single-legal")
+        sim.applyMove(playMove(forced), "", true)
         continue
       let teacher = baselineDecision(sim, "tracker")
       let completion = sim.decisionAction(teacher)

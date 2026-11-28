@@ -292,11 +292,10 @@ for mode in all_modes:
                 assert attempt["sampled_token_ids"] == [2]
                 assert attempt["behavior_logprobs"] == [-0.25]
             assert attempt["raw_response"] == archive["provider_response"]
-        if decision["action_status"] == "accepted":
-            selected = next(a for a in decision["attempts"] if a["attempt_id"] == decision["selected_attempt_id"])
-            assert selected["accepted"] and selected["parsed_action"] == decision["executed_action"]
-        else:
-            assert decision["selected_attempt_id"] is None
+        assert decision["action_status"] == "accepted", f"unexpected non-accepted status: {decision['action_status']} ({decision.get('fallback_origin')})"
+        assert decision.get("fallback_origin") is None, f"unexpected fallback_origin: {decision.get('fallback_origin')}"
+        selected = next(a for a in decision["attempts"] if a["attempt_id"] == decision["selected_attempt_id"])
+        assert selected["accepted"] and selected["parsed_action"] == decision["executed_action"]
     assert len(calls) == sum(a["origin"] == "model" for d in decisions for a in d["attempts"])
     for private_text in ["PRIVATE NOTE SENTINEL", "PRIVATE INVALID RESPONSE SENTINEL"]:
         assert private_text not in (folder / "replay.json").read_text()
