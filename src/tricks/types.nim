@@ -226,7 +226,7 @@ proc defaultGameConfig*(): GameConfig =
     episodeTimeoutSeconds: 1200,
     turnDelayMs: 250,
     playerConnectTimeoutSeconds: 180,
-    model: "anthropic/claude-haiku-4.5",
+    model: "anthropic/claude-haiku-5.5",
     modelExplicit: false,
     maxOutputTokens: 900,
     llmTimeoutSeconds: 20
