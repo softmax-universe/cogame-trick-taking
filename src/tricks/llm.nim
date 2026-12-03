@@ -115,7 +115,7 @@ proc newLlmClient*(config: GameConfig): LlmClient =
       if envModel.len > 0:
         result.model = envModel
       elif result.model.len == 0:
-        result.model = "anthropic/claude-haiku-4.5"
+        result.model = "anthropic/claude-haiku-5.5"
     result.curl = newCurly()
     echo "trick-taking llm: sidecar transport, model ", result.model
     return
@@ -1021,6 +1021,10 @@ proc completeText(client: LlmClient, model, system, user: string, slot: int,
     url = client.bedrockUrl(model)
   elif client.transport == ltSidecar:
     body["model"] = %model
+    ## Temperature 1 is the provider default. Leaving it out lets the sidecar
+    ## route models that reject the parameter (Claude Haiku 5.5).
+    if client.temperature == 1:
+      body.delete("temperature")
     headers["anthropic-version"] = AnthropicVersion
     url = client.sidecarEndpoint & "/v1/messages"
   else:
@@ -1032,7 +1036,7 @@ proc completeText(client: LlmClient, model, system, user: string, slot: int,
     headers["x-api-key"] = client.apiKey
     headers["anthropic-version"] = AnthropicVersion
     url = AnthropicUrl
-  let temperature = body["temperature"].getFloat()
+  let temperature = client.temperature
   evidence.request = copy(body)
   evidence.decoder = %*{"temperature": temperature,
     "max_tokens": client.maxOutputTokens, "timeout_ms": client.timeoutSeconds * 1000}

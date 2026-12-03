@@ -124,7 +124,7 @@
         "model": {
           "description": "Model ID for LLM-driven seats (overridden by per-seat COWORLD_LLM_MODEL when set).",
           "type": "string",
-          "default": "anthropic/claude-haiku-4.5"
+          "default": "anthropic/claude-haiku-5.5"
         },
         "maxOutputTokens": {
           "type": "integer",
