@@ -1001,7 +1001,7 @@ proc decisionAction*(sim: Sim, decision: Decision): JsonNode =
     else: result["bid"] = %decision.move.value
   of mkNone: raise newException(ValueError, "not a decision move")
 
-proc completeText(client: LlmClient, model, system, user: string, slot: int,
+proc completeText(client: LlmClient, sim: Sim, model, system, user: string, slot: int,
     evidence: var DecisionAttempt): string =
   var body = %*{
     "max_tokens": client.maxOutputTokens,
@@ -1023,6 +1023,13 @@ proc completeText(client: LlmClient, model, system, user: string, slot: int,
     body["model"] = %model
     if model == "anthropic/claude-haiku-5.5":
       body["thinking"] = %*{"type": "disabled"}
+      if sim.phase in {phPlay, phDiscard}:
+        var cards: seq[string]
+        for move in legalMoves(sim):
+          cards.add(cardCode(move.card))
+        body["output_config"] = %*{"format": {"type": "json_schema", "schema": {
+          "type": "object", "additionalProperties": false, "required": ["card"],
+          "properties": {"card": {"type": "string", "enum": cards}, "notes": {"type": "string"}}}}}
     ## Temperature 1 is the provider default. Leaving it out lets the sidecar
     ## route models that reject the parameter (Claude Haiku 5.5).
     if client.temperature == 1:
@@ -1156,7 +1163,7 @@ proc decide*(
     {"role": "user", "content": user}]
   var rawText = ""
   try:
-    rawText = client.completeText(chosenModel, system, user, slot, evidence)
+    rawText = client.completeText(sim, chosenModel, system, user, slot, evidence)
     let payload = extractJsonObject(rawText)
     var decision = parseDecision(sim, payload)
     var probe = sim
