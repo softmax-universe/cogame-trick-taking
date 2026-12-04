@@ -1021,6 +1021,8 @@ proc completeText(client: LlmClient, model, system, user: string, slot: int,
     url = client.bedrockUrl(model)
   elif client.transport == ltSidecar:
     body["model"] = %model
+    if model == "anthropic/claude-haiku-5.5":
+      body["thinking"] = %*{"type": "disabled"}
     ## Temperature 1 is the provider default. Leaving it out lets the sidecar
     ## route models that reject the parameter (Claude Haiku 5.5).
     if client.temperature == 1:
