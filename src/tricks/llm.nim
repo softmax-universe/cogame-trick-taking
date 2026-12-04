@@ -771,12 +771,12 @@ proc optionInstruction(sim: Sim): string =
   case sim.phase
   of phPlay:
     "YOUR LEGAL CARDS (pick one): " & legalCardText(sim) &
-      "\n\nReply with JSON: {\"card\": \"10H\"} (optional \"notes\" up to " &
+      "\n\nExample legal reply: " & $(%*{"card": cardCode(legalCards(sim)[0])}) & " (optional \"notes\" up to " &
       $MaxNotesLen & " chars; write ten as 10, never T)."
   of phDiscard:
     "You picked up the up-card and must discard one card face down. " &
       "Your hand: " & handCodes(sim.deal[sim.actorSlot]) &
-      "\n\nReply with JSON: {\"card\": \"9C\"} (optional \"notes\")."
+      "\n\nExample legal reply: " & $(%*{"card": cardCode(sim.deal[sim.actorSlot][0])}) & " (optional \"notes\")."
   of phPass:
     "Choose 3 distinct cards from your hand to pass " & sim.passDir &
       ".\n\nReply with JSON: {\"cards\": [\"QS\", \"2H\", \"AD\"]} (optional \"notes\")."
@@ -1041,12 +1041,20 @@ proc completeText(client: LlmClient, sim: Sim, model, system, user: string, slot
       of phBid:
         if sim.module == "euchre":
           var options = newJArray()
-          for move in legalMoves(sim):
-            let properties = %*{"action": {"type": "string", "enum": [move.action]},
+          let moves = legalMoves(sim)
+          for action in ["pass", "order", "alone", "name"]:
+            var allowed = false
+            var suits: seq[string]
+            for move in moves:
+              if move.action == action:
+                allowed = true
+                if move.suit >= 0: suits.add(suitName(move.suit))
+            if not allowed: continue
+            let properties = %*{"action": {"type": "string", "enum": [action]},
               "notes": {"type": "string"}}
             var required = @["action"]
-            if move.suit >= 0:
-              properties["suit"] = %*{"type": "string", "enum": [suitName(move.suit)]}
+            if suits.len > 0:
+              properties["suit"] = %*{"type": "string", "enum": suits}
               if sim.bidRound != 1: required.add("suit")
             options.add(%*{"type": "object", "additionalProperties": false,
               "properties": properties, "required": required})
