@@ -1023,13 +1023,37 @@ proc completeText(client: LlmClient, sim: Sim, model, system, user: string, slot
     body["model"] = %model
     if model == "anthropic/claude-haiku-5.5":
       body["thinking"] = %*{"type": "disabled"}
-      if sim.phase in {phPlay, phDiscard}:
+      let schema = %*{"type": "object", "additionalProperties": false,
+        "properties": {"notes": {"type": "string"}}}
+      let fields = schema["properties"]
+      case sim.phase
+      of phPlay, phDiscard:
         var cards: seq[string]
-        for move in legalMoves(sim):
-          cards.add(cardCode(move.card))
-        body["output_config"] = %*{"format": {"type": "json_schema", "schema": {
-          "type": "object", "additionalProperties": false, "required": ["card"],
-          "properties": {"card": {"type": "string", "enum": cards}, "notes": {"type": "string"}}}}}
+        for move in legalMoves(sim): cards.add(cardCode(move.card))
+        fields["card"] = %*{"type": "string", "enum": cards}
+        schema["required"] = %*["card"]
+      of phPass:
+        var cards: seq[string]
+        for card in sim.deal[slot]: cards.add(cardCode(card))
+        fields["cards"] = %*{"type": "array", "minItems": 3, "maxItems": 3,
+          "items": {"type": "string", "enum": cards}}
+        schema["required"] = %*["cards"]
+      of phBid:
+        if sim.module == "euchre":
+          var actions, suits: seq[string]
+          for move in legalMoves(sim):
+            if move.action notin actions: actions.add(move.action)
+            if move.suit >= 0 and suitName(move.suit) notin suits: suits.add(suitName(move.suit))
+          fields["action"] = %*{"type": "string", "enum": actions}
+          if suits.len > 0: fields["suit"] = %*{"type": "string", "enum": suits}
+          schema["required"] = %*["action"]
+        else:
+          var bids: seq[int]
+          for move in legalMoves(sim): bids.add(move.value)
+          fields["bid"] = %*{"type": "integer", "enum": bids}
+          schema["required"] = %*["bid"]
+      else: raise newException(TricksError, "no model decision in this phase")
+      body["output_config"] = %*{"format": {"type": "json_schema", "schema": schema}}
     ## Temperature 1 is the provider default. Leaving it out lets the sidecar
     ## route models that reject the parameter (Claude Haiku 5.5).
     if client.temperature == 1:
