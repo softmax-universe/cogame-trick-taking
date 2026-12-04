@@ -797,7 +797,7 @@ proc optionInstruction(sim: Sim): string =
            else: "") &
           "Choose " & (if sim.stuck: "" else: "\"pass\", ") &
           "\"name\", or \"alone\" with a legal suit (" &
-          suits.join(", ") & ").\n\nReply with JSON: {\"action\": \"name\", " &
+          suits.join(", ") & "). Omit suit when passing.\n\nReply with JSON: {\"action\": \"name\", " &
           "\"suit\": \"hearts\"} (optional \"notes\")."
     elif sim.module == "spades":
       "Bid a whole number of tricks from 0 to 13 (0 is nil).\n\n" &
@@ -1045,7 +1045,9 @@ proc completeText(client: LlmClient, sim: Sim, model, system, user: string, slot
             if move.action notin actions: actions.add(move.action)
             if move.suit >= 0 and suitName(move.suit) notin suits: suits.add(suitName(move.suit))
           fields["action"] = %*{"type": "string", "enum": actions}
-          if suits.len > 0: fields["suit"] = %*{"type": "string", "enum": suits}
+          if sim.bidRound != 1 and suits.len > 0:
+            suits.add("") # Passing carries no suit.
+            fields["suit"] = %*{"type": "string", "enum": suits}
           schema["required"] = %*["action"]
         else:
           var bids: seq[int]
