@@ -771,12 +771,12 @@ proc optionInstruction(sim: Sim): string =
   case sim.phase
   of phPlay:
     "YOUR LEGAL CARDS (pick one): " & legalCardText(sim) &
-      "\n\nReply with JSON: {\"card\": \"10H\"} (optional \"notes\" up to " &
+      "\n\nExample legal reply: " & $(%*{"card": cardCode(legalCards(sim)[0])}) & " (optional \"notes\" up to " &
       $MaxNotesLen & " chars; write ten as 10, never T)."
   of phDiscard:
     "You picked up the up-card and must discard one card face down. " &
       "Your hand: " & handCodes(sim.deal[sim.actorSlot]) &
-      "\n\nReply with JSON: {\"card\": \"9C\"} (optional \"notes\")."
+      "\n\nExample legal reply: " & $(%*{"card": cardCode(sim.deal[sim.actorSlot][0])}) & " (optional \"notes\")."
   of phPass:
     "Choose 3 distinct cards from your hand to pass " & sim.passDir &
       ".\n\nReply with JSON: {\"cards\": [\"QS\", \"2H\", \"AD\"]} (optional \"notes\")."
@@ -797,7 +797,7 @@ proc optionInstruction(sim: Sim): string =
            else: "") &
           "Choose " & (if sim.stuck: "" else: "\"pass\", ") &
           "\"name\", or \"alone\" with a legal suit (" &
-          suits.join(", ") & ").\n\nReply with JSON: {\"action\": \"name\", " &
+          suits.join(", ") & "). Omit suit when passing.\n\nReply with JSON: {\"action\": \"name\", " &
           "\"suit\": \"hearts\"} (optional \"notes\")."
     elif sim.module == "spades":
       "Bid a whole number of tricks from 0 to 13 (0 is nil).\n\n" &
@@ -1001,7 +1001,7 @@ proc decisionAction*(sim: Sim, decision: Decision): JsonNode =
     else: result["bid"] = %decision.move.value
   of mkNone: raise newException(ValueError, "not a decision move")
 
-proc completeText(client: LlmClient, model, system, user: string, slot: int,
+proc completeText(client: LlmClient, sim: Sim, model, system, user: string, slot: int,
     evidence: var DecisionAttempt): string =
   var body = %*{
     "max_tokens": client.maxOutputTokens,
@@ -1021,6 +1021,51 @@ proc completeText(client: LlmClient, model, system, user: string, slot: int,
     url = client.bedrockUrl(model)
   elif client.transport == ltSidecar:
     body["model"] = %model
+    if model == "anthropic/claude-haiku-5.5":
+      body["thinking"] = %*{"type": "disabled"}
+      var schema = %*{"type": "object", "additionalProperties": false,
+        "properties": {"notes": {"type": "string"}}}
+      let fields = schema["properties"]
+      case sim.phase
+      of phPlay, phDiscard:
+        var cards: seq[string]
+        for move in legalMoves(sim): cards.add(cardCode(move.card))
+        fields["card"] = %*{"type": "string", "enum": cards}
+        schema["required"] = %*["card"]
+      of phPass:
+        var cards: seq[string]
+        for card in sim.deal[slot]: cards.add(cardCode(card))
+        fields["cards"] = %*{"type": "array", "minItems": 3, "maxItems": 3,
+          "items": {"type": "string", "enum": cards}}
+        schema["required"] = %*["cards"]
+      of phBid:
+        if sim.module == "euchre":
+          var options = newJArray()
+          let moves = legalMoves(sim)
+          for action in ["pass", "order", "alone", "name"]:
+            var allowed = false
+            var suits: seq[string]
+            for move in moves:
+              if move.action == action:
+                allowed = true
+                if move.suit >= 0: suits.add(suitName(move.suit))
+            if not allowed: continue
+            let properties = %*{"action": {"type": "string", "enum": [action]},
+              "notes": {"type": "string"}}
+            var required = @["action"]
+            if suits.len > 0:
+              properties["suit"] = %*{"type": "string", "enum": suits}
+              if sim.bidRound != 1: required.add("suit")
+            options.add(%*{"type": "object", "additionalProperties": false,
+              "properties": properties, "required": required})
+          schema = %*{"anyOf": options}
+        else:
+          var bids: seq[int]
+          for move in legalMoves(sim): bids.add(move.value)
+          fields["bid"] = %*{"type": "integer", "enum": bids}
+          schema["required"] = %*["bid"]
+      else: raise newException(TricksError, "no model decision in this phase")
+      body["output_config"] = %*{"format": {"type": "json_schema", "schema": schema}}
     ## Temperature 1 is the provider default. Leaving it out lets the sidecar
     ## route models that reject the parameter (Claude Haiku 5.5).
     if client.temperature == 1:
@@ -1154,7 +1199,7 @@ proc decide*(
     {"role": "user", "content": user}]
   var rawText = ""
   try:
-    rawText = client.completeText(chosenModel, system, user, slot, evidence)
+    rawText = client.completeText(sim, chosenModel, system, user, slot, evidence)
     let payload = extractJsonObject(rawText)
     var decision = parseDecision(sim, payload)
     var probe = sim
