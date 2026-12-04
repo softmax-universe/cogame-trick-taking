@@ -1023,7 +1023,7 @@ proc completeText(client: LlmClient, sim: Sim, model, system, user: string, slot
     body["model"] = %model
     if model == "anthropic/claude-haiku-5.5":
       body["thinking"] = %*{"type": "disabled"}
-      let schema = %*{"type": "object", "additionalProperties": false,
+      var schema = %*{"type": "object", "additionalProperties": false,
         "properties": {"notes": {"type": "string"}}}
       let fields = schema["properties"]
       case sim.phase
@@ -1040,15 +1040,17 @@ proc completeText(client: LlmClient, sim: Sim, model, system, user: string, slot
         schema["required"] = %*["cards"]
       of phBid:
         if sim.module == "euchre":
-          var actions, suits: seq[string]
+          var options = newJArray()
           for move in legalMoves(sim):
-            if move.action notin actions: actions.add(move.action)
-            if move.suit >= 0 and suitName(move.suit) notin suits: suits.add(suitName(move.suit))
-          fields["action"] = %*{"type": "string", "enum": actions}
-          if sim.bidRound != 1 and suits.len > 0:
-            suits.add("") # Passing carries no suit.
-            fields["suit"] = %*{"type": "string", "enum": suits}
-          schema["required"] = %*["action"]
+            let properties = %*{"action": {"type": "string", "enum": [move.action]},
+              "notes": {"type": "string"}}
+            var required = @["action"]
+            if move.suit >= 0:
+              properties["suit"] = %*{"type": "string", "enum": [suitName(move.suit)]}
+              if sim.bidRound != 1: required.add("suit")
+            options.add(%*{"type": "object", "additionalProperties": false,
+              "properties": properties, "required": required})
+          schema = %*{"anyOf": options}
         else:
           var bids: seq[int]
           for move in legalMoves(sim): bids.add(move.value)
